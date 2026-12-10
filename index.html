@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Prompter">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+  <title>Teleprompter</title>
+</head>
+<body>
+
+  <!-- 1. Metin hazırlama ekranı -->
+  <main id="editor">
+    <header class="topbar">
+      <h1>Teleprompter</h1>
+      <div class="scripts">
+        <select id="scriptSelect" aria-label="Kayıtlı metinler"></select>
+        <button id="newScript" type="button">Yeni</button>
+        <button id="deleteScript" type="button" class="danger">Sil</button>
+      </div>
+    </header>
+
+    <input id="title" type="text" placeholder="Başlık (isteğe bağlı)" autocomplete="off">
+    <textarea id="text" placeholder="Konuşma metninizi buraya yapıştırın…" spellcheck="false"></textarea>
+    <p id="stats" class="stats"></p>
+
+    <section class="settings" aria-label="Okuma ayarları">
+      <label class="row"><span>Hız</span>
+        <input type="range" data-key="wpm" min="40" max="300" step="5">
+        <output data-for="wpm"></output></label>
+      <label class="row"><span>Yazı boyutu</span>
+        <input type="range" data-key="fontSize" min="24" max="120" step="2">
+        <output data-for="fontSize"></output></label>
+      <label class="row"><span>Satır aralığı</span>
+        <input type="range" data-key="lineHeight" min="1" max="2.2" step="0.1">
+        <output data-for="lineHeight"></output></label>
+      <label class="row"><span>Kenar boşluğu</span>
+        <input type="range" data-key="margin" min="0" max="30" step="1">
+        <output data-for="margin"></output></label>
+      <label class="row"><span>Okuma çizgisi</span>
+        <input type="range" data-key="markerPos" min="15" max="60" step="1">
+        <output data-for="markerPos"></output></label>
+
+      <label class="row"><span>Yazı tipi</span>
+        <select data-key="font">
+          <option value="system">Sistem</option>
+          <option value="sans">Sans (Helvetica/Arial)</option>
+          <option value="serif">Serif (Georgia)</option>
+          <option value="mono">Monospace</option>
+        </select></label>
+
+      <div class="row"><span>Hizalama</span>
+        <div class="segmented">
+          <label><input type="radio" name="align" data-key="align" value="center"><span>Orta</span></label>
+          <label><input type="radio" name="align" data-key="align" value="left"><span>Sol</span></label>
+        </div></div>
+
+      <div class="row"><span>Renkler</span>
+        <div class="colors">
+          <button type="button" class="theme" data-theme="classic" style="--b:#000;--f:#fff">Aa</button>
+          <button type="button" class="theme" data-theme="amber" style="--b:#000;--f:#ffd60a">Aa</button>
+          <button type="button" class="theme" data-theme="light" style="--b:#fff;--f:#000">Aa</button>
+          <label class="swatch">Arka plan <input type="color" data-key="bg"></label>
+          <label class="swatch">Yazı <input type="color" data-key="fg"></label>
+        </div></div>
+
+      <label class="row check"><span>Geri sayım</span>
+        <input type="checkbox" data-key="countdown"><small>Baştan başlarken 3-2-1</small></label>
+      <label class="row check"><span>Kamera</span>
+        <input type="checkbox" data-key="camera"><small>Okurken ön kamerayla video kaydet</small></label>
+    </section>
+
+    <p class="hint">Okuma ekranında: metne dokun = başlat/duraklat · duraklatıp sürükle = konumu ayarla.<br>
+      Klavye / kumanda: <kbd>Boşluk</kbd> başlat/duraklat · <kbd>↑</kbd><kbd>↓</kbd> hız · <kbd>←</kbd><kbd>→</kbd> geri/ileri · <kbd>R</kbd> başa dön · <kbd>Esc</kbd> çık</p>
+    <p id="envHint" class="hint warn" hidden></p>
+
+    <button id="start" type="button" class="primary">Teleprompter'ı Başlat</button>
+  </main>
+
+  <!-- 2. Teleprompter ekranı -->
+  <div id="prompter" hidden>
+    <div id="viewport">
+      <div id="content"><div id="scriptText"></div></div>
+    </div>
+    <div id="shade"></div>
+    <div id="marker"></div>
+    <div id="countdown" hidden></div>
+
+    <!-- Kamera: okunmuş (soluk) metnin olduğu üst köşede, küçük -->
+    <div id="cam">
+      <video id="camPreview" autoplay muted playsinline></video>
+      <button type="button" id="recordBtn" aria-label="Kaydı başlat / durdur">
+        <i></i><span id="recTime">KAYIT</span></button>
+    </div>
+
+    <div id="controls">
+      <button type="button" data-act="reset" aria-label="Başa dön">
+        <svg viewBox="0 0 24 24"><path d="M6 5v14M19 5 9 12l10 7z"/></svg></button>
+      <button type="button" data-act="slower" aria-label="Yavaşlat">
+        <svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+      <div class="info"><b id="speedLabel"></b><span id="remainingLabel"></span></div>
+      <button type="button" data-act="faster" aria-label="Hızlandır">
+        <svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
+      <button type="button" data-act="toggle" class="play" aria-label="Başlat / Duraklat">
+        <svg class="i-play" viewBox="0 0 24 24"><path d="M7 4.5v15L19.5 12z"/></svg>
+        <svg class="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
+      <button type="button" data-act="exit" aria-label="Çık">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+    </div>
+  </div>
+
+  <!-- Kayıt bitince: izle, kaydet / paylaş -->
+  <div id="recDialog" hidden>
+    <div class="box">
+      <video id="recPlayback" controls playsinline></video>
+      <p id="recInfo"></p>
+      <div class="actions">
+        <button type="button" id="recClose">Kapat</button>
+        <button type="button" id="recSave">Kaydet / Paylaş</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
