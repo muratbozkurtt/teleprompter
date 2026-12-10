@@ -510,8 +510,9 @@ async function cameraOn() {
     alert('Bu tarayıcıda kamera ile kayıt yapılamıyor (HTTPS bağlantı gerekir).');
     return;
   }
-  const portrait = innerHeight >= innerWidth;
-  const video = { facingMode: 'user', width: { ideal: portrait ? 1080 : 1920 }, height: { ideal: portrait ? 1920 : 1080 }, frameRate: { ideal: 30 } };
+  // Kamera sensör formatları yataydır (1920×1080); telefon dikeyken tarayıcı görüntüyü kendisi döndürür.
+  // Dikey ölçü (1080×1920) istemek bazı cihazlarda düşük çözünürlüklü bir formata düşürüyor.
+  const video = { facingMode: 'user', width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } };
   try {
     try {
       // hoparlörden ses çalmıyoruz; yankı giderme sesi boğuklaştırır
@@ -529,9 +530,30 @@ async function cameraOn() {
     return;
   }
   if (P.root.hidden) { cameraOff(); return; } // izin beklenirken ekrandan çıkıldıysa
+  await ensureFullHd(stream.getVideoTracks()[0], video);
   R.video.srcObject = stream;
   R.video.play().catch(() => {});
   P.root.classList.add('camera');
+  showResolution();
+}
+
+const shortSide = (track) => { const s = track.getSettings(); return Math.min(s.width || 0, s.height || 0); };
+
+// 1080p gelmediyse ters yönü dene; hangisi daha yüksekse onda kal.
+async function ensureFullHd(track, base) {
+  if (!track || shortSide(track) >= 1080) return;
+  const before = shortSide(track);
+  try {
+    await track.applyConstraints({ ...base, width: { ideal: 1080 }, height: { ideal: 1920 } });
+    if (shortSide(track) < before) await track.applyConstraints(base);
+  } catch { /* desteklenmiyorsa mevcut çözünürlükle devam */ }
+}
+
+// Kayıt butonunda gerçek çözünürlük: "KAYIT · 1080p"
+function showResolution() {
+  const track = stream && stream.getVideoTracks()[0];
+  const p = track ? shortSide(track) : 0;
+  R.time.textContent = p ? `KAYIT · ${p}p` : 'KAYIT';
 }
 
 function cameraOff() {
@@ -546,7 +568,7 @@ function startRecording() {
   if (!stream || recorder) return;
   const mimeType = MIME_TYPES.find((t) => MediaRecorder.isTypeSupported(t));
   try {
-    recorder = new MediaRecorder(stream, mimeType ? { mimeType, videoBitsPerSecond: 8_000_000 } : undefined);
+    recorder = new MediaRecorder(stream, mimeType ? { mimeType, videoBitsPerSecond: 12_000_000 } : undefined);
   } catch {
     recorder = new MediaRecorder(stream);
   }
@@ -576,6 +598,7 @@ function finishRecording() {
   chunks = [];
   clearInterval(recTimer);
   P.root.classList.remove('recording');
+  showResolution();
   if (blob.size) showRecording(blob, seconds);
 }
 
@@ -597,7 +620,12 @@ function showRecording(blob, seconds) {
   const ext = blob.type.includes('mp4') ? 'mp4' : 'webm';
   recording = { blob, url: URL.createObjectURL(blob), name: `teleprompter-${stamp}.${ext}`, saved: false };
   R.playback.src = recording.url;
-  R.info.textContent = `${formatTime(seconds)} · ${(blob.size / 1048576).toFixed(1)} MB · ${ext.toUpperCase()}`;
+  const info = `${formatTime(seconds)} · ${(blob.size / 1048576).toFixed(1)} MB · ${ext.toUpperCase()}`;
+  R.info.textContent = info;
+  R.playback.onloadedmetadata = () => {
+    const { videoWidth: w, videoHeight: h } = R.playback;
+    if (w) R.info.textContent = `${info} · ${w}×${h}`;
+  };
   R.dialog.hidden = false;
 }
 
